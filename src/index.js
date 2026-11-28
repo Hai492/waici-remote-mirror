@@ -18,7 +18,7 @@ export default {
       return json({
         ok: true,
         service: "WAICI Remote Mirror relay",
-        version: "worker-fix-2",
+        version: "worker-fix-3",
         accessTokenConfigured: Boolean(env.ACCESS_TOKEN),
         roomsBindingConfigured: Boolean(env.ROOMS)
       });
@@ -108,6 +108,19 @@ export class MirrorRoom extends DurableObject {
     // A small acknowledgement lets the dashboard confirm the handshake.
     server.send(JSON.stringify({ type: "relay-ready" }));
 
+    const joiningRole = server.deserializeAttachment()?.role || "unknown";
+    // If a viewer arrives, tell the Bridge to start capturing. If the Bridge
+    // reconnects while viewers already exist, immediately tell it to resume.
+    for (const peer of this.ctx.getWebSockets()) {
+      if (peer === server || peer.readyState !== WebSocket.OPEN) continue;
+      const peerRole = peer.deserializeAttachment()?.role || "unknown";
+      if (joiningRole === "viewer" && peerRole === "bridge") {
+        try { peer.send(JSON.stringify({ type: "peer-status", role: "viewer", status: "joined" })); } catch {}
+      } else if (joiningRole === "bridge" && peerRole === "viewer") {
+        try { server.send(JSON.stringify({ type: "peer-status", role: "viewer", status: "joined" })); } catch {}
+      }
+    }
+
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -123,6 +136,20 @@ export class MirrorRoom extends DurableObject {
   }
 
   async webSocketClose(ws, code, reason) {
+    const attachment = ws.deserializeAttachment() || {};
+    if (attachment.role === "viewer") {
+      const viewersRemain = this.ctx.getWebSockets().some(peer => {
+        if (peer === ws || peer.readyState !== WebSocket.OPEN) return false;
+        return (peer.deserializeAttachment()?.role || "unknown") === "viewer";
+      });
+      const status = viewersRemain ? "joined" : "left";
+      for (const peer of this.ctx.getWebSockets()) {
+        if (peer === ws || peer.readyState !== WebSocket.OPEN) continue;
+        if ((peer.deserializeAttachment()?.role || "unknown") === "bridge") {
+          try { peer.send(JSON.stringify({ type: "peer-status", role: "viewer", status })); } catch {}
+        }
+      }
+    }
     console.log(`[WAICI] WebSocket closed (${code}): ${reason || ""}`);
   }
 

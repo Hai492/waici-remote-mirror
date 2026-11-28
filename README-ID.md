@@ -36,3 +36,4 @@ Jika masih muncul `Hello World`, kode baru belum ter-deploy ke Worker/domain yan
 
 ## Secret
 Jangan simpan ACCESS_TOKEN di source code, GitHub, atau file ZIP. Tambahkan sebagai Worker Secret di Cloudflare. Token yang pernah dibagikan di chat/screenshot sebaiknya dirotasi.
+.
